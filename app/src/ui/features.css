@@ -72,16 +72,8 @@ a.btn { text-decoration: none; }
 .flag__issues { margin: 0 0 4px; padding-left: 18px; color: var(--danger); font-size: 13px; }
 /* The resume preview is always "paper": white with dark ink in both themes, like the PDF. */
 .paper-wrap { width: 100%; overflow: hidden; border-radius: 6px; border: 1px solid var(--border); background: #fff; }
-.paper { width: 816px; min-height: 1056px; padding: 48px 58px; transform-origin: top left; background: #fff; color: #111; font: 10.5pt/1.35 Calibri, "Segoe UI", Arial, sans-serif; }
-.paper h1 { font-size: 20pt; margin: 0 0 2px; }
-.paper__head p { margin: 0 0 8px; color: #333; font-size: 9.5pt; }
-.paper__section h2 { font-size: 10.5pt; text-transform: uppercase; letter-spacing: 0.08em; border-bottom: 1px solid #999; margin: 10px 0 4px; padding-bottom: 1px; }
-.paper__section p { margin: 0; }
-.paper__entry { margin-bottom: 6px; }
-.paper__entryhead { display: flex; gap: 4px; }
-.paper__dates { margin-left: auto; color: #333; }
-.paper ul { margin: 2px 0 0 16px; padding: 0; }
-.pb { margin: 0 0 2px; }
+.paper { width: 816px; min-height: 1056px; transform-origin: top left; background: #fff; color: #111; }
+.paper h1, .paper h2, .paper p { margin: 0; }
 .pb__src { font-size: 8pt; margin-left: 4px; color: #1f8a5b; }
 .pb--flagged { background: #fbe9e7; text-decoration: line-through; color: #8a2a20; }
 .pb--flagged .pb__src { color: #c23b2e; }
@@ -314,15 +306,11 @@ a.btn { text-decoration: none; }
   .landing__nav .btn--ghost { display: none; }
 }
 
-/* Resume paper: font, sizes and margins come from the user's resume style (inline). */
-.paper { line-height: 1.32; }
-.paper__head h1 { margin: 0 0 2px; line-height: 1.15; }
-.paper__section h2 { letter-spacing: 0.04em; }
-.paper--norule .paper__section h2 { border-bottom: 0; }
-.paper__loc { color: #444; font-size: 0.92em; }
-.paper .paper__bullets { list-style: none; margin: 2px 0 0; padding: 0; }
-.paper .paper__bullets li { display: grid; grid-template-columns: 14px 1fr auto; align-items: baseline; }
-.pb__glyph { color: #111; }
+/* Resume paper: font, sizes, spacing and layout come from the user's resume style (resumeCss in resumePrint.ts). */
+@font-face { font-family: "Latin Modern Roman"; src: url("/fonts/lmroman10-regular.otf") format("opentype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Latin Modern Roman"; src: url("/fonts/lmroman10-bold.otf") format("opentype"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Latin Modern Roman"; src: url("/fonts/lmroman10-italic.otf") format("opentype"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Latin Modern Roman"; src: url("/fonts/lmroman10-bolditalic.otf") format("opentype"); font-weight: 700; font-style: italic; font-display: swap; }
 
 /* ---------- tucked-away options ---------- */
 details.more { width: 100%; }

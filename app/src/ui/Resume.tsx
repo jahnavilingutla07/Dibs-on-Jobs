@@ -1,14 +1,18 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  cssFont,
+  contactLines,
   DEFAULT_RESUME_STYLE,
-  formatRange,
+  headerLineCount,
+  layoutEntry,
   pageMetrics,
   planPage,
+  sectionHeading,
+  skillRows,
   sourceLines,
   type CheckedBullet,
   type ResumeStyle,
   type SectionKey,
+  type Span,
   type VaultRecord,
 } from "@earlybird/shared";
 import { tailorResume, recheckEdited, type StepId, type StepUpdate, type TailorOutput } from "../ai/resume";
@@ -19,7 +23,7 @@ import { addSkillEvidence, listResumes, loadHeader, loadResumeStyle, saveResume,
 import { AiBadge } from "./AiBadge";
 import { Card, Empty, ErrorNote, Spinner } from "./common";
 import { useNav } from "./nav";
-import { printResume, type PrintableResume } from "./resumePrint";
+import { printResume, resumeCss, type PrintableResume } from "./resumePrint";
 
 const STEPS: { id: StepId; label: string }[] = [
   { id: "extract", label: "Extract job skills" },
@@ -350,8 +354,6 @@ function GapReport({ view, records, onChange }: { view: View; records: VaultReco
 const PAGE_PX = 1056; // 11in at 96dpi
 const PAGE_W = 816; // 8.5in
 
-const SECTION_TITLE: Record<SectionKey, string> = { experience: "Experience", project: "Projects", education: "Education", skills: "Skills" };
-
 function ResumePreview({ view, records, onBullets }: { view: View; records: VaultRecord[]; onBullets: (b: CheckedBullet[]) => void }) {
   const [header, setHeader] = useState<ResumeHeader | null>(null);
   const [style, setStyle] = useState<ResumeStyle>(DEFAULT_RESUME_STYLE);
@@ -389,9 +391,11 @@ function ResumePreview({ view, records, onBullets }: { view: View; records: Vaul
   // Fill one page: keep as many verified bullets as fit, most relevant entries first.
   const usable = (r: VaultRecord) => view.bullets.map((b, i) => ({ b, i })).filter(({ b }) => b.source_record_id === r.id && b.status !== "flagged");
   const allRecs = sections.flatMap((x) => x.recs);
-  const metrics = pageMetrics(style, { sections: sections.length + (view.skills.length ? 1 : 0), contactLines: 1, skillsChars: view.skills.join(", ").length });
+  const jobSkills = view.skills.filter((s) => [...view.required, ...view.nice].some((j) => j.toLowerCase() === s.toLowerCase()));
+  const rows = skillRows(view.skills, style, jobSkills);
+  const metrics = pageMetrics(style, { sections: sections.length + (rows.length ? 1 : 0), skillRows: style.skillGroups.length ? rows.length : undefined, skillsChars: view.skills.join(", ").length });
   const keep = planPage(
-    allRecs.map((r, idx) => ({ id: r.id, priority: allRecs.length - idx, lines: usable(r).map(({ b }) => b.text), headerLines: r.location && r.kind !== "education" ? 1.8 : 1.3 })),
+    allRecs.map((r, idx) => ({ id: r.id, priority: allRecs.length - idx, lines: usable(r).map(({ b }) => b.text), headerLines: headerLineCount(r, style) + 0.3 })),
     Math.max(8, Math.floor(metrics.budget * 1.6) - trim),
     metrics.charsPerLine,
     2,
@@ -406,20 +410,16 @@ function ResumePreview({ view, records, onBullets }: { view: View; records: Vaul
   });
   useEffect(() => setTrim(0), [view.bullets, style]);
 
-  const contact = header ? [header.email, header.phone, header.location, ...header.links].filter(Boolean).join(style.contactSep) : "";
+  const contacts = header ? contactLines(header, style) : [];
   const printable: PrintableResume | null = header && {
     header,
     style,
     sections: sections.map(({ kind, recs }) => ({ kind, items: recs.map((r) => ({ record: r, bullets: shownFor(r).map(({ b }) => b.text) })) })),
     skills: view.skills,
+    jobSkills,
   };
   const left = allRecs.reduce((t, r) => t + usable(r).length - shownFor(r).length, 0);
-
-  const vars = {
-    fontFamily: cssFont(style),
-    fontSize: `${style.bodySize}pt`,
-    padding: `${style.margin * 96}px ${style.margin * 96}px`,
-  } as const;
+  const css = useMemo(() => resumeCss(style, ".paper"), [style]);
 
   return (
     <Card
@@ -444,43 +444,68 @@ function ResumePreview({ view, records, onBullets }: { view: View; records: Vaul
         </div>
       )}
 
+      <style>{css}</style>
       <div className="paper-wrap" ref={wrap} style={{ height: PAGE_PX * scale }}>
-        <div className={`paper ${style.headingRule ? "" : "paper--norule"}`} ref={paper} style={{ ...vars, transform: `scale(${scale})` }}>
+        <div className="paper" lang="en" ref={paper} style={{ padding: `${style.margin * 96}px`, transform: `scale(${scale})` }}>
           {header && (
-            <header className="paper__head" style={{ textAlign: style.nameAlign }}>
-              <h1 style={{ fontSize: `${style.nameSize}pt` }}>{header.name || "Your Name"}</h1>
-              <p>{contact}</p>
+            <header>
+              <h1 className="r-name">{style.nameUpper ? (header.name || "Your Name").toUpperCase() : header.name || "Your Name"}</h1>
+              <div className="r-contacts">
+                {contacts.map((c, i) => (
+                  <p key={i} className="r-contact">
+                    {c}
+                  </p>
+                ))}
+              </div>
             </header>
           )}
           {style.sectionOrder.map((k) => {
             if (k === "skills") {
-              return view.skills.length ? (
-                <section key={k} className="paper__section">
-                  <h2 style={headingStyle(style)}>{heading("Skills", style)}</h2>
-                  <p>{view.skills.join(", ")}</p>
+              return rows.length ? (
+                <section key={k}>
+                  <h2 className="r-h">{sectionHeading("skills", style)}</h2>
+                  <div className="r-body">
+                    {rows[0].label ? (
+                      <div className="r-skills">
+                        {rows.map((x) => [<b key={`l${x.label}`}>{x.label}</b>, <span key={`t${x.label}`}>{x.text}</span>])}
+                      </div>
+                    ) : (
+                      <p>{rows[0].text}</p>
+                    )}
+                  </div>
                 </section>
               ) : null;
             }
             const sec = sections.find((x) => x.kind === k);
             if (!sec) return null;
             return (
-              <section key={k} className="paper__section">
-                <h2 style={headingStyle(style)}>{heading(SECTION_TITLE[k], style)}</h2>
-                {sec.recs.map((r) => (
-                  <div key={r.id} className="paper__entry">
-                    <div className="paper__entryhead">
-                      <strong>{r.title}</strong>
-                      {r.org && <span>{`, ${r.org}`}</span>}
-                      <span className="paper__dates">{formatRange(r.start, r.end, style.dateFormat)}</span>
-                    </div>
-                    {r.location && r.kind !== "education" && <div className="paper__loc">{r.location}</div>}
-                    <ul className="paper__bullets">
-                      {shownFor(r).map(({ b, i }) => (
-                        <PaperBullet key={i} b={b} record={r} bullet={style.bullet} onChange={(nb) => setBullet(i, nb)} records={records} jdSkills={[...view.required, ...view.nice]} />
-                      ))}
-                    </ul>
-                  </div>
-                ))}
+              <section key={k}>
+                <h2 className="r-h">{sectionHeading(k, style)}</h2>
+                <div className="r-body">
+                  {sec.recs.map((r) => {
+                    const shown = shownFor(r);
+                    const lay = layoutEntry({ ...r, lines: shown.map(({ b }) => b.text), facts: sourceLines(r) }, style);
+                    return (
+                      <div key={r.id} className="r-entry">
+                        {lay.lines.map((l, j) => (
+                          <div key={j} className="r-row">
+                            <span className="r-l">
+                              <Spans spans={l.left} />
+                            </span>
+                            {l.right && <span className="r-r">{l.rightItalic ? <i>{l.right}</i> : l.right}</span>}
+                          </div>
+                        ))}
+                        {lay.bullets.length > 0 && (
+                          <ul className="r-ul">
+                            {lay.bullets.map(({ i }) => (
+                              <PaperBullet key={shown[i].i} b={shown[i].b} record={r} bullet={style.bullet} onChange={(nb) => setBullet(shown[i].i, nb)} records={records} jdSkills={[...view.required, ...view.nice]} />
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </section>
             );
           })}
@@ -494,15 +519,26 @@ function ResumePreview({ view, records, onBullets }: { view: View; records: Vaul
   );
 }
 
-const heading = (t: string, s: ResumeStyle) => (s.headingUpper ? t.toUpperCase() : t);
-const headingStyle = (s: ResumeStyle) => ({ fontSize: `${s.headingSize}pt`, fontWeight: s.headingBold ? 700 : 500, textTransform: "none" as const });
+function Spans({ spans }: { spans: Span[] }) {
+  return (
+    <>
+      {spans.map((s, i) => {
+        let el: ReactNode = s.href ? <a href={s.href} target="_blank" rel="noreferrer">{s.text}</a> : s.text;
+        if (s.italic) el = <i>{el}</i>;
+        if (s.bold) el = <b>{el}</b>;
+        if (s.muted) el = <span className="r-muted">{el}</span>;
+        return <span key={i}>{el}</span>;
+      })}
+    </>
+  );
+}
 
 function PaperBullet(props: { b: CheckedBullet; record: VaultRecord; bullet: string; onChange: (b: CheckedBullet | null) => void; records: VaultRecord[]; jdSkills: string[] }) {
   const { b, record } = props;
   const src = b.source_line >= 0 ? sourceLines(record)[b.source_line] : undefined;
   return (
-    <li className={`pb pb--${b.status}`} title={`${b.keptOriginal ? "Your original line" : "Source"} (${record.title}): ${src ?? "whole entry"}`}>
-      <span className="pb__glyph" aria-hidden>{props.bullet}</span>
+    <li className={`r-li pb pb--${b.status}`} title={`${b.keptOriginal ? "Your original line" : "Source"} (${record.title}): ${src ?? "whole entry"}`}>
+      <span className="r-g" aria-hidden>{props.bullet}</span>
       {b.text}
       <span className="pb__src" aria-label={`source record ${b.source_record_id}`}>
         {b.status === "flagged" ? "⚑" : "✓"}

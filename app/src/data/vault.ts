@@ -4,6 +4,7 @@ import { normalizeStyle, type CheckedBullet, type NewVaultRecord, type ResumeSty
 import { getFirebase } from "../firebase/app";
 import { auth } from "../firebase/auth";
 import type { LiveList } from "./applications";
+import { deleteResumeFiles, getResumeFile, putResumeFile } from "./resumeFile";
 
 function uid(): string {
   const u = auth().currentUser;
@@ -154,4 +155,80 @@ export async function loadResumeStyle(): Promise<ResumeStyle> {
 
 export async function saveResumeStyle(style: ResumeStyle) {
   await setDoc(doc(db(), "users", uid()), { resumeStyle: normalizeStyle(style) }, { merge: true });
+}
+
+// ---------------- the uploaded resume itself (users/{uid}/private/resume) ----------------
+
+/** Largest file kept inline in Firestore when Cloud Storage is unavailable (a document holds up to 1 MiB; base64 adds a third). */
+export const MAX_SAVED_PDF_BYTES = 700_000;
+
+export interface UploadedResume {
+  fileName: string;
+  size: number;
+  /** application/pdf or the Word .docx type (missing on resumes saved before Word uploads: PDF). */
+  contentType?: string;
+  /** The file in Cloud Storage, users/{uid}/resume/original.pdf|docx; "" or missing when kept inline. */
+  storagePath?: string;
+  /** The file itself, base64, when it could not go to Storage; "" if it was not kept that way. */
+  pdfBase64: string;
+  /** Its text, one line per line, as read on upload. */
+  text: string;
+  uploadedAt: number;
+}
+
+const uploadedRef = () => doc(db(), "users", uid(), "private", "resume");
+
+function toBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/**
+ * Keep the uploaded resume as a document (the file itself, plus its text), not only as text.
+ * The file goes to Cloud Storage; if that fails (e.g. Storage not set up), a copy up to 700 KB is kept in Firestore.
+ */
+export async function saveUploadedResume(file: File, text: string, contentType: string): Promise<{ keptFile: boolean }> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let storagePath = "";
+  try {
+    storagePath = await putResumeFile(uid(), bytes, contentType);
+  } catch {
+    storagePath = "";
+  }
+  const inline = !storagePath && bytes.length <= MAX_SAVED_PDF_BYTES;
+  const data: UploadedResume = {
+    fileName: file.name.slice(0, 200),
+    size: bytes.length,
+    contentType,
+    storagePath,
+    pdfBase64: inline ? toBase64(bytes) : "",
+    text: text.slice(0, 50_000),
+    uploadedAt: Date.now(),
+  };
+  await setDoc(uploadedRef(), data);
+  return { keptFile: !!storagePath || inline };
+}
+
+export async function loadUploadedResume(): Promise<UploadedResume | null> {
+  const s = await getDoc(uploadedRef());
+  return s.exists() ? (s.data() as UploadedResume) : null;
+}
+
+export async function deleteUploadedResume() {
+  await deleteResumeFiles(uid());
+  await deleteDoc(uploadedRef());
+}
+
+export const hasUploadedFile = (r: UploadedResume) => !!(r.storagePath || r.pdfBase64);
+
+/** The saved file, ready to download. */
+export async function uploadedResumeBlob(r: UploadedResume): Promise<Blob | null> {
+  const type = r.contentType || "application/pdf";
+  if (r.storagePath) return getResumeFile(r.storagePath);
+  if (!r.pdfBase64) return null;
+  const bin = atob(r.pdfBase64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
 }

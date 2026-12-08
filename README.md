@@ -18,7 +18,7 @@ Dibs watches companies' **official** job feeds every 2 minutes and emails you th
 
 | | |
 |---|---|
-| **Profile & onboarding** | Sign in with Google, then tell Dibs the roles you want, your level, locations and skills. Upload your **resume PDF** (read in the browser, never uploaded) or **import GitHub repos**; both become structured Vault records. The profile drives what the radar matches. |
+| **Profile & onboarding** | Sign in with Google, then tell Dibs the roles you want, your level, locations and skills. Upload your **resume (PDF or Word .docx)** (saved to your account, with its layout, so every resume Dibs makes looks like yours) or **import GitHub repos**; both become structured Vault records. The profile drives what the radar matches. |
 | **Job Radar** | Add any number of companies by **typing their names** (Dibs finds the official Greenhouse, Ashby or Lever board, skipping abandoned ones) or pasting career URLs, or importing open tabs. Dibs detects the applicant tracking system (Greenhouse, Lever, Ashby, Workday; also embedded boards found in a careers page's HTML) and uses its public feed. Sites without a feed get an **AI page scan** that can only pick links that exist on the page. A Cloud Function polls every 2 minutes and emails new matches with minutes since posting, the official apply link, a deep link, **your match %, the projects to use and the skills you are missing**. Radar cards show the same fit. |
 | **Honest resume tailoring** | The **Project Vault** stores your experience as structured records. For a job: JD skills are extracted, **each record is scored in its own call**, ranking happens **in code**, and bullets are written from numbered source lines. Every bullet carries `source_record_id`. A **verification pass** (deterministic checks plus an AI fact-check against the exact source line) flags any invented number, date, technology or employer. Flagged bullets are kept out of the PDF until you fix them. A **gap report** lists missing JD skills with questions ("Did your Telemetry dashboard project use PostgreSQL?"); answering yes adds the skill to that record as evidence. |
 | **Tracker** | Statuses Found → Applied → Assessment → Interview → Offer / Rejected, with full history. Clicking **Apply** from the radar opens the official page, then asks "Did you submit?" and marks the card Applied. |
@@ -161,8 +161,10 @@ Requirements: Node 20+, Chrome 139+ (for on-device AI), a Firebase project on th
    Use `mail` as the collection and give it your SMTP connection (for example, a Gmail app password). It is added to `firebase.json` / `extensions/`.
 7. **Deploy.**
    ```bash
+   # Storage keeps uploaded resume files: click Get started under Build → Storage in the console once first
+   # (without it, files up to 700 KB are kept in Firestore instead).
    echo "DASHBOARD_URL=https://<project>.web.app" > functions/.env   # used in email links (gitignored)
-   npx firebase-tools deploy --only hosting,functions,firestore,remoteconfig
+   npx firebase-tools deploy --only hosting,functions,firestore,storage,remoteconfig
    ```
 8. **On-device AI.** Enable `chrome://flags/#prompt-api-for-gemini-nano` and `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input`, relaunch Chrome, then open **Settings → Download Gemini Nano** in Dibs.
 

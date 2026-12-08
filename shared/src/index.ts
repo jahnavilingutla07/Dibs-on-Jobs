@@ -14,4 +14,8 @@ export * from "./feedstate";
 export * from "./autoresume";
 export * from "./resumeparse";
 export * from "./resumestyle";
+export * from "./resumelayout";
+export * from "./resumedetect";
+export * from "./docx";
+export * from "./unzip";
 export * from "./autoapply";

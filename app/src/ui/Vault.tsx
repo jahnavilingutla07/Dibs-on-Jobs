@@ -1,8 +1,22 @@
 import { useEffect, useState } from "react";
-import { isGrounded, type NewVaultRecord, type RecordKind, type VaultRecord, DEFAULT_RESUME_STYLE, formatResumeDate, styleSummary, type DateFormat, type ResumeStyle } from "@earlybird/shared";
-import { deleteRecord, loadHeader, saveHeader, saveRecord, useVault, type ResumeHeader, saveResumeStyle, loadResumeStyle } from "../data/vault";
+import { isGrounded, parseContact, type NewVaultRecord, type RecordKind, type VaultRecord, DEFAULT_RESUME_STYLE, formatResumeDate, styleSummary, type DateFormat, type ResumeStyle } from "@earlybird/shared";
+import {
+  deleteRecord,
+  loadHeader,
+  loadResumeStyle,
+  loadUploadedResume,
+  saveHeader,
+  saveRecord,
+  saveResumeStyle,
+  saveUploadedResume,
+  hasUploadedFile,
+  uploadedResumeBlob,
+  useVault,
+  type ResumeHeader,
+  type UploadedResume,
+} from "../data/vault";
 import { importFromResumeText, type ImportedRecord } from "../ai/resume";
-import { readResumePdf } from "../data/importers";
+import { linkFor, readResume, type ReadResume } from "../data/importers";
 import { GitHubImport } from "./GitHubImport";
 import type { AiMeta } from "../ai/hybrid";
 import { AiBadge } from "./AiBadge";
@@ -311,6 +325,21 @@ export function HeaderCard() {
   );
 }
 
+/** Fill the resume header's empty fields (name, email, phone, links) from the uploaded resume. Never overwrites. */
+async function fillEmptyHeader(text: string) {
+  const c = parseContact(text);
+  const h = await loadHeader();
+  const name = c.name && c.name === c.name.toUpperCase() ? c.name.toLowerCase().replace(/\b\p{L}/gu, (x) => x.toUpperCase()) : c.name;
+  const next: ResumeHeader = {
+    name: h.name || name,
+    email: h.email || c.email,
+    phone: h.phone || c.phone,
+    location: h.location,
+    links: h.links.length ? h.links : c.links,
+  };
+  if (JSON.stringify(next) !== JSON.stringify(h)) await saveHeader(next);
+}
+
 export function ImportCard({ onDone }: { onDone: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -318,14 +347,23 @@ export function ImportCard({ onDone }: { onDone: () => void }) {
   const [result, setResult] = useState<{ records: (ImportedRecord & { keep: boolean })[]; meta: AiMeta | null; aiError?: string } | null>(null);
 
   const [fileName, setFileName] = useState("");
+  const [pdfLinks, setPdfLinks] = useState<ReadResume["links"]>([]);
+  const [keptFile, setKeptFile] = useState<boolean | null>(null);
 
-  async function readPdf(file: File | undefined) {
+  async function readFile(file: File | undefined) {
     if (!file) return;
     setBusy(true);
     setError(null);
     try {
-      const { text: t, style } = await readResumePdf(file);
-      await saveResumeStyle(style).catch(() => undefined);
+      const { text: t, style, links, contentType } = await readResume(file);
+      // Keep the resume itself (the file and its text) and its look, then fill an empty resume header from it.
+      const [kept] = await Promise.all([
+        saveUploadedResume(file, t, contentType).then((x) => x.keptFile).catch(() => null),
+        saveResumeStyle(style).catch(() => undefined),
+        fillEmptyHeader(t).catch(() => undefined),
+      ]);
+      setKeptFile(kept);
+      setPdfLinks(links);
       setText(t);
       setFileName(file.name);
       await run(t);
@@ -353,7 +391,8 @@ export function ImportCard({ onDone }: { onDone: () => void }) {
     setBusy(true);
     try {
       for (const r of result.records.filter((x) => x.keep)) {
-        await saveRecord({ kind: r.kind, title: r.title, org: r.org, location: r.location, start: r.start, end: r.end, stack: r.stack, responsibilities: r.responsibilities.slice(0, 30), outcomes: r.outcomes.slice(0, 30), links: [], summary: "" });
+        const link = r.kind === "project" ? linkFor(r.title, pdfLinks) : null;
+        await saveRecord({ kind: r.kind, title: r.title, org: r.org, location: r.location, start: r.start, end: r.end, stack: r.stack, responsibilities: r.responsibilities.slice(0, 30), outcomes: r.outcomes.slice(0, 30), links: link ? [link] : [], summary: "" });
       }
       onDone();
     } catch (e) {
@@ -370,15 +409,21 @@ export function ImportCard({ onDone }: { onDone: () => void }) {
       {result && !result.meta && (
         <p className="small muted">AI wasn't available, so your resume was read by its headings and bullet points, word for word. Check the entries below.</p>
       )}
+      {result && fileName && keptFile !== null && (
+        <p className="small muted">
+          {keptFile ? `Saved ${fileName} to your account, with its layout, so new resumes follow its style.` : `Couldn't keep a copy of ${fileName} (over 700 KB); its text and layout were saved.`}
+        </p>
+      )}
       {!result ? (
         <>
           <p className="muted small">
-            Upload your resume PDF or paste it as text. AI splits it into records, copying your wording. Any line that isn't grounded in
-            your text is dropped before you review. The PDF is read in your browser and never uploaded.
+            Upload your resume (PDF or Word .docx) or paste it as text. AI splits it into records, copying your wording. Any line that isn't grounded in
+            your text is dropped before you review. The file is saved to your account (only you can read it), and every resume Dibs makes
+            copies its layout: font, spacing, headings, and how your entries, education and skills are arranged.
           </p>
           <label className="btn btn--sm file-btn">
-            <input type="file" accept="application/pdf,.pdf" onChange={(e) => readPdf(e.target.files?.[0])} disabled={busy} hidden />
-            {fileName ? `Read ${fileName}` : "Upload resume PDF"}
+            <input type="file" accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => readFile(e.target.files?.[0])} disabled={busy} hidden />
+            {fileName ? `Read ${fileName}` : "Upload resume (PDF or Word)"}
           </label>
           <p className="small muted">or paste the text:</p>
           <textarea className="input textarea" rows={8} value={text} onChange={(e) => setText(e.target.value)} aria-label="Resume text" />
@@ -436,9 +481,21 @@ export function ImportCard({ onDone }: { onDone: () => void }) {
 export function StyleCard() {
   const [style, setStyle] = useState<ResumeStyle | null>(null);
   const [saved, setSaved] = useState(false);
+  const [uploaded, setUploaded] = useState<UploadedResume | null>(null);
   useEffect(() => {
     loadResumeStyle().then(setStyle).catch(() => setStyle(DEFAULT_RESUME_STYLE));
+    loadUploadedResume().then(setUploaded).catch(() => undefined);
   }, []);
+  const [dlError, setDlError] = useState(false);
+  const download = async () => {
+    setDlError(false);
+    const blob = uploaded && (await uploadedResumeBlob(uploaded).catch(() => null));
+    if (!blob) return setDlError(true);
+    const url = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement("a"), { href: url, download: uploaded!.fileName || "resume" });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
   if (!style) return null;
   const update = async (next: ResumeStyle) => {
     setStyle(next);
@@ -452,6 +509,23 @@ export function StyleCard() {
         {style.source === "uploaded" ? "Matched to the resume you uploaded: " : "Default style. Upload your resume to match its look: "}
         <span className="muted">{styleSummary(style)}</span>
       </p>
+      {uploaded && (
+        <p className="small">
+          Your resume: <strong>{uploaded.fileName}</strong>
+          <span className="muted"> · uploaded {new Date(uploaded.uploadedAt).toLocaleDateString()}</span>
+          {hasUploadedFile(uploaded) ? (
+            <>
+              {" · "}
+              <button className="link-btn" onClick={download}>
+                Download
+              </button>
+              {dlError && <span className="small bad"> · couldn't download it, try again</span>}
+            </>
+          ) : (
+            <span className="muted"> · text and layout saved (file too large to keep)</span>
+          )}
+        </p>
+      )}
       <div className="row row--tight">
         <div className="seg" role="group" aria-label="Date format">
           {(["Mon YYYY", "Month YYYY", "MM/YYYY", "YYYY"] as DateFormat[]).map((f) => (

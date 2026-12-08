@@ -1,0 +1,20 @@
+rules_version = '2';
+
+// Cloud Storage holds one thing: each user's uploaded resume file (PDF or Word), readable only by them.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /users/{uid}/resume/{file} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && file in ['original.pdf', 'original.docx']
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType in [
+          'application/pdf',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        ];
+    }
+    match /{rest=**} {
+      allow read, write: if false;
+    }
+  }
+}

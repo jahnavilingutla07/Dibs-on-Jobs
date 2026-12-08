@@ -26,13 +26,13 @@ function answerFor(prompt: string): string {
   const p = prompt.toLowerCase();
   if (p.includes("bullet:")) return JSON.stringify({ supported: true, unsupported_claims: [] });
   if (p.includes("write at most")) {
-    const lines = [...prompt.matchAll(/^\s*(\d+)\.\s+(.+)$/gm)].map((m) => ({ n: Number(m[1]), t: m[2] }));
+    const lines = [...prompt.matchAll(/^\s*\[?(\d+)[.\]]\s+(.+)$/gm)].map((m) => ({ n: Number(m[1]), t: m[2] }));
     return JSON.stringify({ bullets: lines.slice(0, 3).map((l) => ({ source_line: l.n, text: l.t })) });
   }
   if (p.includes("missing skills:")) return JSON.stringify({ questions: [] });
   if (p.includes("relevance")) return JSON.stringify({ relevance: 7, reason: "Uses the same stack the posting asks for." });
   if (p.includes("job posting") || p.includes("job description")) {
-    return JSON.stringify({ title: "Software Engineer", company: "Waymo", required: ["Python", "C++", "Linux"], nice_to_have: ["Kubernetes"], summary: "Backend services for the driver." });
+    return JSON.stringify({ title: "Software Engineer", company: "Waymo", seniority: "junior", required_skills: ["Python", "SQL", "AWS"], nice_to_have_skills: ["Kubernetes"], summary: "Backend services for the driver." });
   }
   return JSON.stringify({});
 }

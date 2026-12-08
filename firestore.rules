@@ -104,6 +104,17 @@ service cloud.firestore {
         && d.updatedAt is number;
     }
 
+    // The resume the user uploaded: its text, and where the file is (Cloud Storage), or the file itself
+    // as base64 (up to ~700 KB; named pdfBase64 because PDFs came first) when Storage was unavailable.
+    function validUploadedResume(d, uid) {
+      return d.keys().hasOnly(['fileName', 'size', 'contentType', 'storagePath', 'pdfBase64', 'text', 'uploadedAt'])
+        && str(d.fileName, 200) && d.size is int && d.size >= 0
+        && (!('contentType' in d) || d.contentType in ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'])
+        && (!('storagePath' in d) || d.storagePath == '' || d.storagePath.matches('users/' + uid + '/resume/original[.](pdf|docx)'))
+        && str(d.pdfBase64, 940000) && str(d.text, 50000)
+        && d.uploadedAt is number;
+    }
+
     // What the user is looking for: drives radar filters and job-fit in alert emails.
     function validUserProfile(p) {
       return p is map
@@ -148,6 +159,7 @@ service cloud.firestore {
       }
 
       // Private per-user state. "gmail": processed message ids + last sync time only (never email content).
+      // "resume": the resume PDF the user uploaded (and its text), kept as a document.
       // "embeddings": Vault vectors written by the server. Owner can read/delete (and list, for "delete my data").
       match /private/{docId} {
         allow read, delete: if isOwner(uid);
@@ -155,7 +167,8 @@ service cloud.firestore {
           (docId == 'gmail'
             && request.resource.data.keys().hasOnly(['processedIds', 'lastSyncAt'])
             && request.resource.data.processedIds is list && request.resource.data.processedIds.size() <= 2000)
-          || (docId == 'applyAnswers' && validApplyAnswers(request.resource.data)));
+          || (docId == 'applyAnswers' && validApplyAnswers(request.resource.data))
+          || (docId == 'resume' && validUploadedResume(request.resource.data, uid)));
       }
 
       // What auto-apply did for each job. Written only by Cloud Functions.

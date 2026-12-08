@@ -4,9 +4,10 @@
  * for word, preferring the lines that mention skills the posting asks for. The skills line lists only
  * skills the chosen entries actually show.
  */
-import { canonicalSkill, dedupeSkills, evidencedSkills, sourceLines, textHasSkill, type VaultRecord } from "./honesty";
+import { canonicalSkill, dedupeSkills, evidencedSkills, sourceLines, textHasSkill, type RecordKind, type VaultRecord } from "./honesty";
 import type { QuickFit } from "./fit";
-import { DEFAULT_RESUME_STYLE, formatRange, pageMetrics, planPage, type ResumeStyle } from "./resumestyle";
+import { entryDates, headerLineCount, skillRows } from "./resumelayout";
+import { DEFAULT_RESUME_STYLE, pageMetrics, planPage, type ResumeStyle } from "./resumestyle";
 
 export interface ResumeContact {
   name: string;
@@ -18,10 +19,15 @@ export interface ResumeContact {
 
 export interface AutoResumeEntry {
   recordId: string;
+  kind: RecordKind;
   title: string;
   org: string;
   location: string;
+  /** Raw dates ("2025-06", "present") and the formatted range in the user's style. */
+  start: string;
+  end: string;
   dates: string;
+  links: string[];
   /** Lines copied word for word from the entry. */
   lines: string[];
   /** Skills from the posting that this entry shows. */
@@ -36,6 +42,8 @@ export interface AutoResume {
   projects: AutoResumeEntry[];
   education: AutoResumeEntry[];
   skills: string[];
+  /** The posting's skills that the chosen entries show (added to the user's own skill rows if missing). */
+  jobSkills: string[];
 }
 
 /** Most entries considered per section; the page planner then fills exactly one page. */
@@ -98,18 +106,21 @@ export function buildAutoResume(
 
   const chosen = [...chosenJobs, ...projects, ...education];
   const shown = (list: string[]) => list.filter((s) => chosen.some((r) => evidencedSkills(r, [s]).length));
-  const skillLine = dedupeSkills([...shown(fit.required), ...shown(fit.preferred), ...chosen.flatMap((r) => r.stack)]).slice(0, AUTO_LIMITS.skills);
+  const jobSkills = dedupeSkills([...shown(fit.required), ...shown(fit.preferred)]);
+  const skillLine = dedupeSkills([...jobSkills, ...chosen.flatMap((r) => r.stack)]).slice(0, AUTO_LIMITS.skills);
 
   // Fill exactly one page: most relevant entries get lines first, everyone gets at least two.
   const ranked = new Map(chosen.map((r) => [r.id, rankedLines(r, skills)]));
   const sectionCount = [chosenJobs, projects, education].filter((x) => x.length).length + (skillLine.length ? 1 : 0);
-  const { budget, charsPerLine } = pageMetrics(style, { sections: sectionCount, contactLines: 1, skillsChars: skillLine.join(", ").length });
+  const rows = skillRows(skillLine, style, jobSkills);
+  const { budget, charsPerLine } = pageMetrics(style, { sections: sectionCount, skillsChars: skillLine.join(", ").length, skillRows: style.skillGroups.length ? rows.length : undefined });
+  const headerCost = (r: VaultRecord) => headerLineCount(r, style) + 0.3;
   const keep = planPage(
     chosen.map((r) => ({
       id: r.id,
       priority: relevance(r) * 10 + (r.kind === "experience" ? 5 : r.kind === "project" ? 3 : 0),
       lines: ranked.get(r.id)!.map((x) => x.l),
-      headerLines: r.location && r.kind !== "education" ? 1.8 : 1.3,
+      headerLines: headerCost(r),
     })),
     Math.floor(budget * budgetScale),
     charsPerLine,
@@ -117,7 +128,6 @@ export function buildAutoResume(
   );
   // Fill leftover space with the other entries, in your own words, while they fit (at least 2 lines each).
   const cost = (l: string) => Math.max(1, Math.ceil(l.length / charsPerLine));
-  const headerCost = (r: VaultRecord) => (r.location && r.kind !== "education" ? 1.8 : 1.3);
   let used = chosen.reduce((t, r) => t + headerCost(r) + (ranked.get(r.id) ?? []).slice(0, keep.get(r.id) ?? 0).reduce((u, x) => u + cost(x.l), 0), 0);
   const room = Math.floor(budget * budgetScale);
   const extraJobs: VaultRecord[] = [];
@@ -138,11 +148,15 @@ export function buildAutoResume(
 
   const entry = (r: VaultRecord): AutoResumeEntry => ({
     recordId: r.id,
+    kind: r.kind,
     title: r.title,
     org: r.org,
     location: r.location,
-    dates: formatRange(r.start, r.end, style.dateFormat),
-    lines: ranked.get(r.id)!.slice(0, keep.get(r.id) ?? 0).sort((a, b) => a.i - b.i).map((x) => x.l),
+    start: r.start,
+    end: r.end,
+    dates: entryDates(r, style),
+    links: r.links ?? [],
+    lines: withGpa(r, ranked.get(r.id)!.slice(0, keep.get(r.id) ?? 0).sort((a, b) => a.i - b.i).map((x) => x.l)),
     matched: evidencedSkills(r, skills),
   });
 
@@ -154,7 +168,17 @@ export function buildAutoResume(
     projects: [...projects, ...extraProjects].map(entry),
     education: education.map(entry),
     skills: skillLine,
+    jobSkills,
   };
+}
+
+/** Education keeps its GPA line (the user's own words), even when the page planner had no room for lines. */
+const GPA_LINE = /\b(c?gpa|grade point average)\b/i;
+
+function withGpa(r: VaultRecord, lines: string[]): string[] {
+  if (r.kind !== "education") return lines;
+  const gpa = sourceLines(r).find((l) => GPA_LINE.test(l) && l.length <= 60);
+  return gpa && !lines.includes(gpa) ? [...lines, gpa] : lines;
 }
 
 /** Plain-text version (for tests and as a readable fallback). */

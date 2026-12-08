@@ -58,6 +58,7 @@ export default defineConfig(({ mode }) => {
             { find: /^firebase\/(app|app-check|remote-config)$/, replacement: design("platform") },
             { find: /^firebase\/ai$/, replacement: design("ai") },
             { find: /^firebase\/functions$/, replacement: design("functions") },
+            { find: /^firebase\/storage$/, replacement: design("storage") },
             { find: /^auth-sdk$/, replacement: design("auth") },
             { find: /^#google-sign-in$/, replacement: design("auth") },
           ]

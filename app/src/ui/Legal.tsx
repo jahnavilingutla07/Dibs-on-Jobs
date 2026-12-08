@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { APP_NAME } from "../config";
 import { Wordmark } from "./Logo";
 
-const UPDATED = "November 30, 2026";
+const UPDATED = "December 7, 2026";
 const CONTACT = (import.meta.env.VITE_CONTACT_EMAIL as string | undefined) || "";
 
 function contactLine() {
@@ -46,17 +46,19 @@ export function Privacy() {
         <li>When you accepted the Terms of Use and this Privacy Policy, and which version.</li>
         <li>What you enter: target roles, level, locations, skills, work-authorization preference, resume header, and the jobs, projects and education in your Experience.</li>
         <li>The companies you follow, the job postings that matched, your applications and their status history, resumes you generate, and the reasons you give when you dismiss a job.</li>
+        <li>The resume you upload (a copy of the PDF or Word file and its text), and the layout read from it.</li>
       </ul>
       <p>
-        This is stored in Google Cloud Firestore (United States) under your account. Security rules allow only your signed-in account to
-        read or change it.
+        This is stored in Google Cloud Firestore, and the resume file in Google Cloud Storage (United States), under your account.
+        Security rules allow only your signed-in account to read or change it.
       </p>
 
       <h2>Resume files and GitHub</h2>
       <p>
-        A resume PDF you upload is read in your browser; the file itself is not uploaded. The extracted text is turned into Experience entries
-        that you review before saving. GitHub import reads only public repository information (name, description, languages, topics,
-        README) from GitHub's public API.
+        When you upload a resume (PDF or Word), a copy of the file (up to 5 MB) and its text are saved to your account, so you can download it again
+        and so the resumes {APP_NAME} makes can follow its layout (font, spacing, headings, and how your entries, education and skills are
+        arranged). Its text is turned into Experience entries that you review before saving. Deleting your data removes the saved file too.
+        GitHub import reads only public repository information (name, description, languages, topics, README) from GitHub's public API.
       </p>
 
       <h2>AI processing</h2>

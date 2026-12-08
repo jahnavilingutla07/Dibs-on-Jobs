@@ -21,7 +21,7 @@ import { getFirebase } from "./app";
 export type { User };
 
 /** Version of the Terms and Privacy Policy a user accepted (bump when the documents change). */
-export const POLICY_VERSION = "2026-11-30";
+export const POLICY_VERSION = "2026-12-07";
 /** Minimum age to create an account. */
 export const MIN_AGE = 16;
 

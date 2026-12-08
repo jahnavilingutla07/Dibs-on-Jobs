@@ -355,7 +355,9 @@ const IMPORT_SCHEMA: JsonSchema = {
   required: ["records"],
 };
 const IMPORT_SYSTEM = `Split the user's resume text into structured records. COPY wording from the text; do not add, embellish, or infer anything.
-Bullets that state a result or number go in outcomes; other bullets in responsibilities. Stack = technologies explicitly named for that entry.`;
+Bullets that state a result or number go in outcomes; other bullets in responsibilities. Stack = technologies explicitly named for that entry.
+Education: title = the degree (e.g. "Master of Science in Computer Science", including any minor), org = the school; put a GPA line in outcomes exactly as written (e.g. "GPA: 3.8/4.0").
+Projects: title = the project's name as written, without link labels like "[Code]".`;
 
 export interface ImportedRecord {
   kind: "experience" | "project" | "education";
@@ -379,7 +381,9 @@ export async function importFromResumeText(
   isGrounded: (line: string, src: string) => boolean,
 ): Promise<{ records: ImportedRecord[]; meta: AiMeta | null; aiError?: string }> {
   try {
-    return await importWithAI(text, isGrounded);
+    const out = await importWithAI(text, isGrounded);
+    if (!out.records.length) throw new Error("AI found no entries in this resume.");
+    return out;
   } catch (e) {
     const records = parseResumeText(text).map((r) => ({ ...r, dropped: 0 }));
     if (!records.length) throw e;
