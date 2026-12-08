@@ -13,6 +13,7 @@
  */
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentCreated, onDocumentDeleted } from "firebase-functions/v2/firestore";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
@@ -96,6 +97,8 @@ export const onUserDeleted = v1
   .auth.user()
   .onDelete(async (user) => {
     await db.recursiveDelete(db.doc(`users/${user.uid}`));
+    // The uploaded resume file (nothing there if Cloud Storage was never set up).
+    await getStorage().bucket().deleteFiles({ prefix: `users/${user.uid}/` }).catch((e) => logger.warn(`storage cleanup: ${e}`));
     const mail = await db.collection("mail").where("uid", "==", user.uid).get();
     await Promise.all(mail.docs.map((d) => d.ref.delete()));
     logger.info(`deleted data for user ${user.uid}`);
